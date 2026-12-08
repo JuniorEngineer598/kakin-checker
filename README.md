@@ -72,9 +72,6 @@
 
 ## 今後の改善予定
 
-- 定期課金による自動課金記録機能
-- 画面のSSR化
-- テストの追加
 - エラー表示・ローディング表示の改善
 
 ## 開発コマンド
@@ -84,3 +81,4 @@ npm run dev
 npm run build
 npm run lint
 npm run type-check
+npm run test
