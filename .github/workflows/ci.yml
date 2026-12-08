@@ -65,3 +65,23 @@ jobs:
 
       - run: supabase link --project-ref "$SUPABASE_PROJECT_ID"
       - run: supabase db push --remote --yes
+
+  deploy-app:
+    needs: deploy-database
+    runs-on: ubuntu-latest
+    environment: production
+
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Deploy to Vercel
+        run: npx --yes vercel deploy --prod --yes --token="$VERCEL_TOKEN"
