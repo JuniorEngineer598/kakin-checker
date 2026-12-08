@@ -1,17 +1,17 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import useSWR from "swr";
 import { CalendarClock } from "lucide-react";
 import { fetchApps } from "../../lib/apps";
 import { createCharge } from "../../lib/charges";
 import RecurringChargeResumeModal, {
   type ResumeRecurringChargeInput,
 } from "./components/RecurringChargeResumeModal";
-import { collectDueBillingDates } from "../../lib/recurringBilling";
+
+import { createRecurringCharges, syncDueRecurringCharges } from "./actions";
 import {
-  createRecurringCharge,
   fetchRecurringCharges,
-  recordRecurringCharges,
   deleteRecurringCharge,
   updateRecurringChargeStatus,
   updateRecurringChargeSchedule,
@@ -25,84 +25,95 @@ import RecurringChargeAddModal, {
   type AddRecurringChargeInput,
 } from "./components/RecurringChargeAddModal";
 
-export default function RecurringChargesClient() {
+export default function RecurringChargesClient({ userId }: { userId: string }) {
   const [apps, setApps] = useState<App[]>([]);
-  const [recurringCharges, setRecurringCharges] = useState<RecurringCharge[]>(
-    [],
-  );
+
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [openActionMenuId, setOpenActionMenuId] = useState<string | null>(null);
   const [resumeCharge, setResumeCharge] = useState<RecurringCharge | null>(
     null,
   );
   const [appId, setAppId] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
-  const [loadErrorMessage, setLoadErrorMessage] = useState("");
-
+  const [appLoadErrorMessage, setAppLoadErrorMessage] = useState("");
+  const [syncErrorMessage, setSyncErrorMessage] = useState("");
+  const [hasFinishedInitialSync, setHasFinishedInitialSync] = useState(false);
   const [toast, setToast] = useState({
     message: "",
     id: 0,
   });
 
+  function getTodayInJapan() {
+    return new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+  }
+  //同期が終わるまで 初回取得を止めるためnullで待たせる。
+  const {
+    data: recurringCharges = [],
+    isLoading: isRecurringChargesLoading,
+    error: recurringChargesError,
+    mutate: mutateRecurringCharges,
+  } = useSWR(
+    hasFinishedInitialSync && !appLoadErrorMessage
+      ? ["recurring-charges", userId]
+      : null,
+    fetchRecurringCharges,
+  );
+
+  // 初回処理中はSWRの取得がまだ始まらないため、その間も読み込み表示を続ける。
+  const isLoading = !hasFinishedInitialSync || isRecurringChargesLoading;
+  //アプリと定期課金の取得失敗両方に対応
+  const errorMessage =
+    appLoadErrorMessage ||
+    (recurringChargesError ? "定期課金の一覧を取得できませんでした。" : null);
+
   useEffect(() => {
+    if (!userId) return;
+
+    const storageKey = `last-recurring-sync-${userId}`;
+
     async function loadInitialData() {
       try {
-        const [loadedApps, loadedRecurringCharges] = await Promise.all([
-          fetchApps(),
-          fetchRecurringCharges(),
-        ]);
-
-        const today = formatDateInputValue(new Date());
-        let totalInsertedCount = 0;
-
-        for (const charge of loadedRecurringCharges) {
-          if (charge.status !== "active") continue;
-
-          const result = collectDueBillingDates({
-            billingCycle: charge.billingCycle,
-            intervalDays: charge.intervalDays ?? 0,
-            billingDay: charge.billingDay ?? 0,
-            nextBillingDate: charge.nextBillingDate,
-            today,
-          });
-
-          if (result.chargedDates.length === 0) continue;
-
-          const insertedCount = await recordRecurringCharges({
-            recurringChargeId: charge.id,
-            expectedNextBillingDate: charge.nextBillingDate,
-            expectedUpdatedAt: charge.updatedAt,
-            chargedDates: result.chargedDates,
-            nextBillingDate: result.nextBillingDate,
-          });
-
-          totalInsertedCount += insertedCount;
-        }
-
-        if (totalInsertedCount > 0) {
-          setToast((current) => ({
-            message: `定期課金の履歴を${totalInsertedCount}件追加しました`,
-            id: current.id + 1,
-          }));
-        }
-
-        const latestRecurringCharges = await fetchRecurringCharges();
-
+        const loadedApps = await fetchApps();
         setApps(loadedApps);
-        setRecurringCharges(latestRecurringCharges);
         setAppId((current) => current || loadedApps[0]?.id || "");
-        setLoadErrorMessage("");
+        setAppLoadErrorMessage("");
+        let lastSyncedDate: string | null = null;
+        try {
+          lastSyncedDate = window.localStorage.getItem(storageKey);
+        } catch {
+          // 読み取れない場合は、保存日がないものとして同期する。
+        }
+
+        const today = getTodayInJapan();
+
+        if (lastSyncedDate !== today) {
+          try {
+            const insertedCount = await syncDueRecurringCharges();
+            try {
+              localStorage.setItem(storageKey, today);
+            } catch {
+              // 日付の保存に失敗しても、同期結果(トースト)はそのまま表示する。
+            }
+
+            if (insertedCount > 0) {
+              setToast((current) => ({
+                message: `定期課金の履歴を${insertedCount}件追加しました`,
+                id: current.id + 1,
+              }));
+            }
+          } catch {
+            setSyncErrorMessage("定期課金の同期に失敗しました。");
+          }
+        }
       } catch {
         setApps([]);
-        setRecurringCharges([]);
-        setLoadErrorMessage("定期課金の取得に失敗しました");
+        setAppLoadErrorMessage("アプリのデータを取得できませんでした。");
       } finally {
-        setIsLoading(false);
+        setHasFinishedInitialSync(true);
       }
     }
 
     loadInitialData();
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
     if (!toast.message) return;
@@ -129,7 +140,7 @@ export default function RecurringChargesClient() {
   //定期課金を追加する処理
   async function handleAddRecurringCharge(input: AddRecurringChargeInput) {
     const { shouldAddTodayCharge, ...chargeInput } = input;
-    const createdRecurringCharge = await createRecurringCharge(chargeInput);
+    await createRecurringCharges(chargeInput);
 
     if (shouldAddTodayCharge) {
       try {
@@ -145,11 +156,7 @@ export default function RecurringChargesClient() {
       }
     }
 
-    setRecurringCharges((current) =>
-      [...current, createdRecurringCharge].sort((a, b) =>
-        a.nextBillingDate.localeCompare(b.nextBillingDate),
-      ),
-    );
+    await mutateRecurringCharges();
     setIsAddModalOpen(false);
   }
 
@@ -161,9 +168,7 @@ export default function RecurringChargesClient() {
     try {
       await deleteRecurringCharge(chargeId);
 
-      setRecurringCharges((current) =>
-        current.filter((charge) => charge.id !== chargeId),
-      );
+      await mutateRecurringCharges();
       setOpenActionMenuId(null);
     } catch {
       window.alert("定期課金の削除に失敗しました");
@@ -173,16 +178,9 @@ export default function RecurringChargesClient() {
   //定期課金を一時停止する処理
   async function handlePauseRecurringCharge(chargeId: string) {
     try {
-      const updatedRecurringCharge = await updateRecurringChargeStatus(
-        chargeId,
-        "paused",
-      );
+      await updateRecurringChargeStatus(chargeId, "paused");
 
-      setRecurringCharges((current) =>
-        current.map((charge) =>
-          charge.id === chargeId ? updatedRecurringCharge : charge,
-        ),
-      );
+      await mutateRecurringCharges();
       setOpenActionMenuId(null);
     } catch {
       window.alert("定期課金の一時停止に失敗しました");
@@ -196,24 +194,15 @@ export default function RecurringChargesClient() {
     if (!resumeCharge) return;
 
     try {
-      const updatedRecurringCharge = await updateRecurringChargeSchedule(
-        resumeCharge.id,
-        {
-          billingCycle: input.billingCycle,
-          intervalDays: input.intervalDays,
-          billingDay: input.billingDay,
-          nextBillingDate: input.nextBillingDate,
-          status: "active",
-        },
-      );
+      await updateRecurringChargeSchedule(resumeCharge.id, {
+        billingCycle: input.billingCycle,
+        intervalDays: input.intervalDays,
+        billingDay: input.billingDay,
+        nextBillingDate: input.nextBillingDate,
+        status: "active",
+      });
 
-      setRecurringCharges((current) =>
-        current.map((charge) =>
-          charge.id === updatedRecurringCharge.id
-            ? updatedRecurringCharge
-            : charge,
-        ),
-      );
+      await mutateRecurringCharges();
 
       setResumeCharge(null);
     } catch {
@@ -234,12 +223,16 @@ export default function RecurringChargesClient() {
         totalScheduledAmount={totalScheduledAmount}
         activeCount={activeRecurringCharges.length}
       />
-
+      {syncErrorMessage && (
+        <p role="alert" className="text-sm text-rose-600">
+          {syncErrorMessage}
+        </p>
+      )}
       <RecurringChargeList
         recurringCharges={recurringCharges}
         apps={apps}
         isLoading={isLoading}
-        errorMessage={loadErrorMessage}
+        errorMessage={errorMessage}
         openActionMenuId={openActionMenuId}
         onAdd={() => setIsAddModalOpen(true)}
         onToggleActionMenu={(id) =>
