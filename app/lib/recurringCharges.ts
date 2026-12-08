@@ -124,7 +124,9 @@ export async function deleteRecurringCharge(recurringChargeId: string) {
   const { error } = await supabase
     .from("recurring_charges")
     .delete()
-    .eq("id", recurringChargeId);
+    .eq("id", recurringChargeId)
+    .select("id")
+    .single();
 
   if (error) {
     throw error;
@@ -137,21 +139,19 @@ export async function updateRecurringChargeStatus(
 ) {
   const supabase = createClient();
 
-  const { data, error } = await supabase
+  const { error } = await supabase
     .from("recurring_charges")
     .update({
       status,
       updated_at: new Date().toISOString(),
     })
     .eq("id", recurringChargeId)
-    .select("*")
+    .select("id")
     .single();
 
   if (error) {
     throw error;
   }
-
-  return toRecurringCharge(data as RecurringChargeRow);
 }
 
 export async function updateRecurringChargeSchedule(
@@ -166,7 +166,7 @@ export async function updateRecurringChargeSchedule(
 ) {
   const supabase = createClient();
 
-  const { data, error } = await supabase
+  const { error } = await supabase
     .from("recurring_charges")
     .update({
       billing_cycle: input.billingCycle,
@@ -177,12 +177,10 @@ export async function updateRecurringChargeSchedule(
       updated_at: new Date().toISOString(),
     })
     .eq("id", recurringChargeId)
-    .select("*")
+    .select("id")
     .single();
 
   if (error) {
     throw error;
   }
-
-  return toRecurringCharge(data as RecurringChargeRow);
 }
