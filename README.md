@@ -26,6 +26,7 @@
 - アプリアイコンのアップロード・変更
 - 課金記録の追加・管理
 - テンプレートからの課金記録追加
+- 月パスやサブスクなどの定期課金を自動で記録
 - 課金履歴の一覧表示
 - アプリごとの課金額管理
 - カレンダーでの課金日の確認
@@ -41,30 +42,32 @@
 - 履歴・カレンダー・分析画面を用意し、複数の視点から課金状況を確認できるようにしました。
 - Supabase AuthとDatabaseを利用し、ログインユーザーごとにデータを保存する構成にしました。
 - スマホでも使いやすいように、カード型のUIや余白、ボタンの押しやすさを意識しました。
+- TypeScriptのロジックはVitestで、定期課金の自動記録を担うPostgreSQL関数はpgTAPでテストしています。ローカルのデータベーステストはDocker上で実行します。
+- GitHub ActionsでVitestとpgTAPのテストを自動実行しています。`main` へのマージ後は、チェックが通るとSupabaseのPostgreSQLにマイグレーションを適用し、その後アプリをVercelの本番環境にデプロイします。
 
 ## 技術スタック
 
-- Next.js
-- React
-- TypeScript
-- Tailwind CSS
-- Supabase Auth
-- Supabase Database
-- PostgreSQL
-- Recharts
-- Vercel
+- **フロントエンド** — Next.js、React、TypeScript、Tailwind CSS
+- **データ取得・キャッシュ** — SWR
+- **データ可視化** — Recharts
+- **認証・データベース** — Supabase Auth、Supabase Database（PostgreSQL）
+- **テスト** — Vitest、pgTAP（ローカルのDBテストはDocker上で実行）
+- **CI/CD・ホスティング** — GitHub Actions、Vercel
 
 ## データ保存について
 
 - このアプリでは、Supabase AuthとSupabase Databaseを利用して、ログインユーザーごとにデータを保存しています。
 
-- データは主に以下の3つに分けて管理しています。
+- データは主に以下の4つのテーブルで管理しています。
 
 - `apps`：ユーザーが登録したアプリ情報
 - `charges`：課金金額・日付・種類・メモなどの課金記録
 - `charge_templates`：よく使う課金内容を保存するテンプレート
+- `recurring_charges`：定期課金の金額・周期（毎月または指定日数ごと）・次回課金日・稼働状態などの設定
 
 - 課金記録はアプリ情報と紐づけることで、アプリごとの合計金額や月ごとの課金額を集計しやすい構成にしています。
+
+- 定期課金画面を開くと、登録した周期に沿って、課金日を迎えた未記録分が課金履歴に自動で追加されます。
 
 - また、各データにはログインユーザーのIDを紐づけ、ユーザーごとにデータを分けて扱えるようにしています。
 
@@ -82,3 +85,4 @@ npm run build
 npm run lint
 npm run type-check
 npm run test
+```
