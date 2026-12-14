@@ -66,6 +66,7 @@ export default function RecurringChargesClient({ userId }: { userId: string }) {
     (recurringChargesError ? "定期課金の一覧を取得できませんでした。" : null);
 
   useEffect(() => {
+    let cancelled = false;
     if (!userId) return;
 
     const storageKey = `last-recurring-sync-${userId}`;
@@ -73,6 +74,7 @@ export default function RecurringChargesClient({ userId }: { userId: string }) {
     async function loadInitialData() {
       try {
         const loadedApps = await fetchApps();
+        if (cancelled) return;
         setApps(loadedApps);
         setAppId((current) => current || loadedApps[0]?.id || "");
         setAppLoadErrorMessage("");
@@ -88,6 +90,7 @@ export default function RecurringChargesClient({ userId }: { userId: string }) {
         if (lastSyncedDate !== today) {
           try {
             const insertedCount = await syncDueRecurringCharges();
+            if (cancelled) return;
             try {
               localStorage.setItem(storageKey, today);
             } catch {
@@ -101,18 +104,25 @@ export default function RecurringChargesClient({ userId }: { userId: string }) {
               }));
             }
           } catch {
+            if (cancelled) return;
             setSyncErrorMessage("定期課金の同期に失敗しました。");
           }
         }
       } catch {
+        if (cancelled) return;
         setApps([]);
         setAppLoadErrorMessage("アプリのデータを取得できませんでした。");
       } finally {
-        setHasFinishedInitialSync(true);
+        if (!cancelled) {
+          setHasFinishedInitialSync(true);
+        }
       }
     }
 
     loadInitialData();
+    return () => {
+      cancelled = true;
+    };
   }, [userId]);
 
   useEffect(() => {
