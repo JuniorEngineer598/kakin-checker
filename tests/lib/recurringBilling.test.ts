@@ -1,79 +1,92 @@
 import { expect, test } from "vitest";
-import { collectDueBillingDates } from "../../app/lib/recurringBilling";
+import { getNextBillingDate } from "../../app/lib/recurringBilling";
 
-test("10日ごとの課金日を今日まで集め、未来の次回課金日を返す", () => {
+test("指定した日数後に次回課金日を返す", () => {
   // 入力を渡して、実際の計算処理を動かす
-  const result = collectDueBillingDates({
+  const result = getNextBillingDate({
     billingCycle: "days",
     intervalDays: 10,
     billingDay: 1,
-    nextBillingDate: "2026-10-01",
-    today: "2026-10-25",
+    baseDate: new Date(2026, 9, 1),
   });
 
   // 計算結果が、期待する日付と一致するか確認する
-  expect(result).toEqual({
-    chargedDates: [
-      "2026-10-01",
-      "2026-10-11",
-      "2026-10-21",
-    ],
-    nextBillingDate: "2026-10-31",
-  });
+  expect(result).toBe("2026-10-11");
 });
 
-test("未処理の課金日がない場合は空配列を返す", () => {
-  const result = collectDueBillingDates({
+test("月をまたいで次回課金日を計算できる", () => {
+  const result = getNextBillingDate({
     billingCycle: "days",
     intervalDays: 10,
-    billingDay: 0,
-    nextBillingDate: "2026-11-20",
-    today: "2026-11-09",
+    billingDay: 1,
+    baseDate: new Date(2026, 9, 25),
   });
 
-  expect(result).toEqual({
-    chargedDates: [],
-    nextBillingDate: "2026-11-20",
-  });
+  expect(result).toBe("2026-11-04");
 });
 
-test ("月次の課金日を計算できる", () => {
-  const result = collectDueBillingDates({
+test("課金日が未来なら当月の課金日を返す", () => {
+  const result = getNextBillingDate({
     billingCycle: "monthly",
     intervalDays: 0,
     billingDay: 15,
-    nextBillingDate: "2026-10-15",
-    today: "2026-11-20",
+    baseDate: new Date(2026, 9, 10),
   });
 
-
-  expect(result).toEqual({
-    chargedDates: [
-      "2026-10-15",
-      "2026-11-15",
-    ],
-    nextBillingDate: "2026-12-15",
-  });
+  expect(result).toBe("2026-10-15");
 });
 
-test ("月次の31日指定の月末を補正できる", () => {
-  const result = collectDueBillingDates({
+test("課金日が過ぎていれば翌月の課金日を返す", () => {
+  const result = getNextBillingDate({
+    billingCycle: "monthly",
+    intervalDays: 0,
+    billingDay: 15,
+    baseDate: new Date(2026, 9, 20),
+  });
+
+  expect(result).toBe("2026-11-15");
+});
+
+test("課金日が当日なら翌月の課金日を返す", () => {
+  const result = getNextBillingDate({
+    billingCycle: "monthly",
+    intervalDays: 0,
+    billingDay: 15,
+    baseDate: new Date(2026, 9, 15),
+  });
+
+  expect(result).toBe("2026-11-15");
+});
+
+test("存在しない課金日を月末に補正する", () => {
+  const result = getNextBillingDate({
     billingCycle: "monthly",
     intervalDays: 0,
     billingDay: 31,
-    nextBillingDate: "2026-01-31",
-    today: "2026-06-01",
+    baseDate: new Date(2026, 1, 1),
   });
 
+  expect(result).toBe("2026-02-28");
+});
 
-  expect(result).toEqual({
-    chargedDates: [
-      "2026-01-31",
-      "2026-02-28",
-      "2026-03-31",
-      "2026-04-30",
-      "2026-05-31",
-    ],
-    nextBillingDate: "2026-06-30",
+test("うるう年の月末に補正する", () => {
+  const result = getNextBillingDate({
+    billingCycle: "monthly",
+    intervalDays: 0,
+    billingDay: 31,
+    baseDate: new Date(2028, 1, 1),
   });
+
+  expect(result).toBe("2028-02-29");
+});
+
+test("年をまたいで計算できる", () => {
+  const result = getNextBillingDate({
+    billingCycle: "monthly",
+    intervalDays: 0,
+    billingDay: 15,
+    baseDate: new Date(2026, 11, 20),
+  });
+
+  expect(result).toBe("2027-01-15");
 });
