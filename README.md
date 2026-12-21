@@ -51,7 +51,7 @@
 - **データ取得・キャッシュ** — SWR
 - **データ可視化** — Recharts
 - **認証・データベース** — Supabase Auth、Supabase Database（PostgreSQL）
-- **テスト** — Vitest、pgTAP（ローカルのDBテストはDocker上で実行）
+- **テスト** — Vitest、playwright、pgTAP（ローカルのDBテストはDocker上で実行）
 - **CI/CD・ホスティング** — GitHub Actions、Vercel
 
 ## データ保存について
